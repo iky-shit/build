@@ -1,19 +1,30 @@
 name: Web to APK
+run-name: Web ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
-      web_url:
+      tag:
+        description: "Tag release sementara"
+        required: true
+      url:
         description: "URL website"
         required: true
       app_name:
         description: "Nama aplikasi"
         required: true
-      icon_url:
-        description: "URL icon png"
+      package_name:
+        description: "Nama paket (applicationId)"
         required: false
+      icon_url:
+        description: "URL icon"
+        required: false
+      build_type:
+        description: "release"
+        required: false
+        default: "release"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -32,8 +43,9 @@ jobs:
 
       - name: Buat project
         env:
-          WEB_URL: ${{ inputs.web_url }}
+          WEB_URL: ${{ inputs.url }}
           APP_NAME: ${{ inputs.app_name }}
+          PKG_NAME: ${{ inputs.package_name }}
         run: |
           flutter create --org com.web2apk --project-name webapp app
           cd app
@@ -57,6 +69,9 @@ jobs:
           APP_XML=$(printf '%s' "$APP_NAME" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g')
           APP_ESC=$(printf '%s' "$APP_XML" | sed -e 's/[\\#&]/\\&/g')
           sed -i "s#android:label=\"[^\"]*\"#android:label=\"$APP_ESC\"#" android/app/src/main/AndroidManifest.xml
+          if [ -n "$PKG_NAME" ]; then
+            sed -i -E "s#applicationId\\s*=?\\s*\"[^\"]*\"#applicationId = \"$PKG_NAME\"#" android/app/build.gradle* || true
+          fi
           sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
 
       - name: Pasang icon (opsional)
@@ -112,6 +127,12 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: web2apk
+          name: apk-${{ inputs.tag }}
           path: app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 1
+
+      - name: Hapus release sementara
+        if: always()
+        run: gh release delete "${{ inputs.tag }}" --cleanup-tag -y --repo "${{ github.repository }}" || true
+        env:
+          GH_TOKEN: ${{ github.token }}
